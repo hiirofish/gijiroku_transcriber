@@ -12,6 +12,7 @@ Google Cloud Speech-to-Text V2 Chirp 3
 
 import os
 import sys
+import time
 import argparse
 from google.cloud import storage
 from google.cloud.speech_v2 import SpeechClient
@@ -20,9 +21,47 @@ from google.api_core.client_options import ClientOptions
 
 
 # === 設定 ===
-PROJECT_ID = "speech-transcription-483505"
-BUCKET_NAME = "my-plaud-audio-bucket-12345"
+DEFAULT_PROJECT_ID = "your-project-id"
+DEFAULT_BUCKET_NAME = "your-bucket-name"
+ENV_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
+
+
+def load_env_file(path: str) -> None:
+    """Load KEY=VALUE lines from a local .env file (never committed to git)."""
+    if not os.path.exists(path):
+        return
+    with open(path, encoding="utf-8-sig") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            # Variables already set in the shell take precedence
+            os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
+
+
+load_env_file(ENV_FILE)
+PROJECT_ID = os.environ.get("GCP_PROJECT_ID") or DEFAULT_PROJECT_ID
+BUCKET_NAME = os.environ.get("GCS_BUCKET_NAME") or DEFAULT_BUCKET_NAME
 REGION = "asia-northeast1"
+
+# Blobs uploaded by this process, keyed by GCS URI.
+# Only these may be deleted after transcription.
+_uploaded_blobs = {}
+
+
+def check_settings() -> None:
+    """Show setup instructions and exit if placeholder values are still in use."""
+    if PROJECT_ID != DEFAULT_PROJECT_ID and BUCKET_NAME != DEFAULT_BUCKET_NAME:
+        return
+    print("❌ Google Cloud の設定がされていません。")
+    print(f"次の2行を {ENV_FILE} に書いてください（gitには登録されません）:")
+    print("   GCP_PROJECT_ID=自分のプロジェクトID")
+    print("   GCS_BUCKET_NAME=自分のバケット名")
+    print("または、環境変数で設定してください:")
+    print('   export GCP_PROJECT_ID="自分のプロジェクトID"')
+    print('   export GCS_BUCKET_NAME="自分のバケット名"')
+    sys.exit(1)
 
 
 def upload_to_gcs(local_file_path: str, bucket_name: str) -> str:
@@ -32,6 +71,9 @@ def upload_to_gcs(local_file_path: str, bucket_name: str) -> str:
     Returns:
         GCS URI (gs://bucket/filename)
     """
+    # Checked here as well because run.py calls this function directly
+    check_settings()
+
     storage_client = storage.Client()
     bucket = storage_client.bucket(bucket_name)
     
@@ -43,10 +85,35 @@ def upload_to_gcs(local_file_path: str, bucket_name: str) -> str:
     blob.upload_from_filename(local_file_path)
     print("✅ アップロード完了")
     
-    return f"gs://{bucket_name}/{file_name}"
+    audio_uri = f"gs://{bucket_name}/{file_name}"
+    _uploaded_blobs[audio_uri] = blob
+    return audio_uri
+
+
+def delete_uploaded_audio(audio_uri: str) -> None:
+    """Delete the audio uploaded by this process; only warn on failure."""
+    blob = _uploaded_blobs.pop(audio_uri, None)
+    if blob is None:
+        return
+    try:
+        # The blob holds the generation set by the upload, so only that
+        # exact object is deleted, not a newer one with the same name
+        blob.delete()
+        print(f"🗑️  GCSの音声を削除しました: {audio_uri}")
+    except Exception as e:
+        print(f"⚠️  GCSの音声を削除できませんでした: {audio_uri}")
+        print(f"   手動で削除してください。原因: {e}")
 
 
 def transcribe_with_diarization(audio_uri: str) -> list:
+    """Transcribe, then always delete the uploaded audio, even on failure."""
+    try:
+        return _transcribe(audio_uri)
+    finally:
+        delete_uploaded_audio(audio_uri)
+
+
+def _transcribe(audio_uri: str) -> list:
     """
     話者識別付きで文字起こし
     
@@ -90,9 +157,17 @@ def transcribe_with_diarization(audio_uri: str) -> list:
     print("   （数分かかる場合があります）")
     
     operation = client.batch_recognize(request=request)
-    response = operation.result(timeout=600)
-    
-    print("✅ 文字起こし完了")
+    print("🎤 Chirp 3 にリクエスト投入完了。処理を待ちます...")
+
+    start = time.time()
+    while not operation.done():
+        elapsed = time.time() - start
+        print(f"   ⏳ 処理中... 経過 {elapsed:.0f}秒", end="\r", flush=True)
+        time.sleep(5)
+
+    elapsed = time.time() - start
+    print(f"\n✅ 文字起こし完了（{elapsed:.0f}秒）")
+    response = operation.result(timeout=10)
     
     # 結果をパース
     return parse_diarization_results(response.results[audio_uri].transcript.results)
@@ -162,6 +237,8 @@ def main():
     parser.add_argument("audio_file", help="音声ファイルパス")
     
     args = parser.parse_args()
+    
+    check_settings()
     
     # ファイル存在確認
     if not os.path.exists(args.audio_file):

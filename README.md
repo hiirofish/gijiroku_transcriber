@@ -35,15 +35,38 @@ pip install google-cloud-speech google-cloud-storage
      export GOOGLE_APPLICATION_CREDENTIALS="/path/to/key.json"
      ```
 
-### 設定の変更
+### 環境変数の設定
 
-`transcribe_test.py` 内の以下を自分の環境に合わせて変更してください:
+プロジェクトIDとバケット名は環境変数から読み込みます。コードを書き換える必要はありません。
 
-```python
-PROJECT_ID = "your-project-id"
-BUCKET_NAME = "your-bucket-name"
-REGION = "asia-northeast1"
+**方法1: `.env` ファイル（推奨・最初の1回だけ）**
+
+`transcribe_test.py` と同じフォルダに `.env` という名前のファイルを作ります。次回からは自動で読み込まれます。
+
 ```
+GCP_PROJECT_ID=your-project-id
+GCS_BUCKET_NAME=your-bucket-name
+```
+
+`.env` は `.gitignore` の対象なので、GitHub には公開されません。別のPCで使うときは作り直してください。
+
+**方法2: シェルで設定**
+
+```bash
+export GCP_PROJECT_ID="your-project-id"
+export GCS_BUCKET_NAME="your-bucket-name"
+```
+
+両方ある場合はシェルの設定が優先されます。未設定のまま実行すると、設定方法を表示して終了します。
+
+**値が分からなくなったとき**
+
+```bash
+gcloud projects list                                   # プロジェクトID
+gcloud storage buckets list --project=your-project-id  # バケット名
+```
+
+リージョンを変える場合は、`transcribe_test.py` 内の `REGION` を変更してください。
 
 ## 使い方
 
@@ -106,6 +129,7 @@ meeting_20260402/
 文字起こし (transcribe_test.py)
   ├── GCS にアップロード
   ├── Chirp 3 で話者識別付き文字起こし
+  ├── GCS の音声を自動削除（文字起こし失敗時も）
   └── 結果をテキスト保存
   ↓
 結合・整理 (run.py)
@@ -115,9 +139,9 @@ meeting_20260402/
 
 ## 料金目安
 
-- **Speech-to-Text**: $0.016/分（月60分まで無料）
+- **Speech-to-Text**: $0.016/分
 - **Cloud Storage**: 5GB まで無料（米国リージョン）
-- 1.5時間の会議 → 無音除去+圧縮で約45分 → 無料枠内に収まる可能性あり
+- 1.5時間の会議 → 無音除去+圧縮で約45分 → 約0.72ドル
 
 ## ファイル構成
 
@@ -130,6 +154,8 @@ meeting_20260402/
 
 ## 注意事項
 
+- Cloud Storage にアップロードした音声は、文字起こしの後に自動で削除します（失敗時も）。削除するのは今回アップロードしたファイルだけで、手元の元音声は消えません
+- 自動削除に失敗した場合は警告を表示し、文字起こし結果は保存します。警告が出たら、残った音声を手動で削除してください
 - Chirp 3 は限定プレビューの場合があります。利用できない場合は `model="chirp_2"` に変更してください
 - m4a 形式は Chirp 3 で正しく認識されない場合があるため、mp3 に変換して処理しています
 - 長時間音声は分割して処理するため、パート境界で発話が途切れる場合があります
