@@ -6,7 +6,7 @@
 
 処理フロー:
     1. フォルダ内の音声ファイルを検出
-    2. 前処理（mp3変換・無音除去・1.5倍速・自動分割）
+    2. 前処理（mp3変換・無音除去・10分ごとに自動分割）
     3. 各パートを順番に文字起こし
     4. 全パートの結果を1つのファイルに結合
     5. 中間ファイルを削除
@@ -14,7 +14,7 @@
 使用方法:
     python run.py /path/to/audio/folder
     python run.py /path/to/audio/folder --keep-intermediate
-    python run.py /path/to/audio/folder --max-minutes 50
+    python run.py /path/to/audio/folder --max-minutes 5
 
 出力:
     /path/to/audio/folder/
@@ -122,13 +122,13 @@ def cleanup_intermediate(files: list):
             print(f"🗑️  削除: {f}")
 
 
-def process_folder(folder: str, max_minutes: float = 60, keep_intermediate: bool = False):
+def process_folder(folder: str, max_minutes: float = 10, keep_intermediate: bool = False):
     """
     フォルダ内の音声ファイルを一括処理
 
     Args:
         folder: 対象フォルダパス
-        max_minutes: 1パートの最大分数
+        max_minutes: 1パートの最大分数（デフォルト10分）
         keep_intermediate: 中間ファイルを残すか
     """
     # フォルダ存在確認
@@ -161,7 +161,7 @@ def process_folder(folder: str, max_minutes: float = 60, keep_intermediate: bool
         base_name = os.path.splitext(os.path.basename(audio_file))[0]
         merged_result_file = os.path.join(folder, f"{base_name}_result.txt")
 
-        # Step 1: 前処理（mp3変換・無音除去・圧縮・分割）
+        # Step 1: 前処理（mp3変換・無音除去・分割）
         optimized_files = process_audio(audio_file, output_dir=folder, max_minutes=max_minutes)
 
         # Step 2: 各パートを順番に文字起こし
@@ -195,8 +195,8 @@ def main():
     )
     parser.add_argument("folder", help="音声ファイルが入ったフォルダパス")
     parser.add_argument(
-        "--max-minutes", type=float, default=60,
-        help="1パートの最大分数（デフォルト: 60）"
+        "--max-minutes", type=float, default=10,
+        help="1パートの最大分数（デフォルト: 10分。Chirp 3のループ問題を回避するため）"
     )
     parser.add_argument(
         "--keep-intermediate", action="store_true",

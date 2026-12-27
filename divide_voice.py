@@ -4,20 +4,26 @@
 
 機能:
     1. m4a/mp3 → mp3 変換
-    2. 無音部分の除去
-    3. 1.5倍速に圧縮
-    4. 60分を超える場合は自動分割
+    2. 無音部分の除去（1秒以上の無音を-40dB閾値でカット）
+    3. 10分単位で分割（Chirp 3 のループ問題を回避するため）
+
+注意:
+    1.5倍速圧縮は廃止しました。理由:
+    - 精度向上に寄与しないことが検証で判明
+    - Chirp 3 のループ問題は音源の「長さ」が主因
+    - 1.0倍速のほうが認識精度がわずかに高い
 
 使用方法:
     python divide_voice.py audiofile.m4a
     python divide_voice.py audiofile.mp3
     python divide_voice.py audiofile.m4a -o output_dir
-    python divide_voice.py audiofile.m4a --max-minutes 50
+    python divide_voice.py audiofile.m4a --max-minutes 5  # デフォルトは10分
 
 出力:
-    output_dir/audiofile_optimized.mp3          （60分以内の場合）
-    output_dir/audiofile_optimized_part1.mp3    （60分超の場合）
+    output_dir/audiofile_optimized.mp3          （10分以内の場合）
+    output_dir/audiofile_optimized_part1.mp3    （10分超の場合）
     output_dir/audiofile_optimized_part2.mp3
+    ...
 """
 
 import os
@@ -45,7 +51,8 @@ def get_duration(input_file: str) -> float:
 
 def optimize_audio(input_file: str, output_file: str) -> str:
     """
-    音声ファイルを最適化（mp3変換 + 無音除去 + 1.5倍速）
+    音声ファイルを最適化（mp3変換 + 無音除去）
+    速度変更はしない（1.0倍速のまま）
 
     Args:
         input_file: 入力ファイルパス
@@ -58,11 +65,11 @@ def optimize_audio(input_file: str, output_file: str) -> str:
         "ffmpeg",
         "-y",
         "-i", input_file,
-        "-af", "silenceremove=stop_periods=-1:stop_duration=1:stop_threshold=-40dB,atempo=1.5",
+        "-af", "silenceremove=stop_periods=-1:stop_duration=1:stop_threshold=-40dB",
         output_file
     ]
 
-    print(f"🔧 最適化中: mp3変換 + 無音除去 + 1.5倍速...")
+    print(f"🔧 最適化中: mp3変換 + 無音除去（1秒以上、-40dB以下をカット）...")
     result = subprocess.run(cmd, capture_output=True, text=True)
     if result.returncode != 0:
         print(f"❌ ffmpeg エラー: {result.stderr}")
@@ -118,14 +125,14 @@ def split_audio(input_file: str, max_seconds: float) -> list:
     return output_files
 
 
-def process_audio(input_file: str, output_dir: str = None, max_minutes: float = 60) -> list:
+def process_audio(input_file: str, output_dir: str = None, max_minutes: float = 10) -> list:
     """
     音声ファイルを前処理して文字起こし用ファイルを生成
 
     Args:
         input_file: 入力ファイルパス
         output_dir: 出力ディレクトリ（Noneの場合は入力と同じ場所）
-        max_minutes: 1パートの最大分数（デフォルト60分）
+        max_minutes: 1パートの最大分数（デフォルト10分）
 
     Returns:
         処理後のファイルパスのリスト
@@ -150,14 +157,14 @@ def process_audio(input_file: str, output_dir: str = None, max_minutes: float = 
     print(f"⏱️  元の長さ: {original_duration/60:.1f}分")
     print("=" * 50)
 
-    # Step 1: 最適化（mp3変換 + 無音除去 + 1.5倍速）
+    # Step 1: 最適化（mp3変換 + 無音除去のみ、速度変更なし）
     optimize_audio(input_file, optimized_file)
 
     optimized_duration = get_duration(optimized_file)
     reduction = (1 - optimized_duration / original_duration) * 100
-    print(f"⏱️  最適化後: {optimized_duration/60:.1f}分（{reduction:.0f}%削減）")
+    print(f"⏱️  最適化後: {optimized_duration/60:.1f}分（無音除去で{reduction:.0f}%削減）")
 
-    # Step 2: 60分超なら分割
+    # Step 2: max_minutes超なら分割
     max_seconds = max_minutes * 60
     if optimized_duration > max_seconds:
         print(f"⚠️  {max_minutes}分を超えるため分割します")
@@ -178,10 +185,15 @@ def process_audio(input_file: str, output_dir: str = None, max_minutes: float = 
 
 
 def main():
-    parser = argparse.ArgumentParser(description="音声ファイルの前処理（mp3変換・無音除去・圧縮・分割）")
+    parser = argparse.ArgumentParser(
+        description="音声ファイルの前処理（mp3変換・無音除去・10分分割）"
+    )
     parser.add_argument("audio_file", help="音声ファイルパス（m4a, mp3）")
     parser.add_argument("-o", "--output-dir", help="出力ディレクトリ（省略時は入力と同じ場所）")
-    parser.add_argument("--max-minutes", type=float, default=60, help="1パートの最大分数（デフォルト: 60）")
+    parser.add_argument(
+        "--max-minutes", type=float, default=10,
+        help="1パートの最大分数（デフォルト: 10分。Chirp 3のループ問題を回避するため）"
+    )
 
     args = parser.parse_args()
 
