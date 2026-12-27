@@ -30,7 +30,9 @@ import glob
 import argparse
 
 from divide_voice import process_audio
-from transcribe_test import upload_to_gcs, transcribe_with_diarization, format_output, BUCKET_NAME
+from transcribe_test import (
+    upload_to_gcs, transcribe_with_diarization, format_output, check_settings, BUCKET_NAME
+)
 
 
 # 対応する音声ファイルの拡張子
@@ -204,6 +206,9 @@ def main():
     )
 
     args = parser.parse_args()
+
+    # Fail early, before spending time on preprocessing
+    check_settings()
 
     process_folder(args.folder, args.max_minutes, args.keep_intermediate)
 

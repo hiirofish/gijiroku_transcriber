@@ -55,6 +55,7 @@ def check_settings() -> None:
     if PROJECT_ID != DEFAULT_PROJECT_ID and BUCKET_NAME != DEFAULT_BUCKET_NAME:
         return
     print("❌ Google Cloud の設定がされていません。")
+    print("プロジェクトとバケットがない場合は、README.md の「Google Cloud セットアップ」の手順で作ってください。")
     print(f"次の2行を {ENV_FILE} に書いてください（gitには登録されません）:")
     print("   GCP_PROJECT_ID=自分のプロジェクトID")
     print("   GCS_BUCKET_NAME=自分のバケット名")

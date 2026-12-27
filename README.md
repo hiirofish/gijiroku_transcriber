@@ -25,15 +25,53 @@ pip install google-cloud-speech google-cloud-storage
 
 ### Google Cloud セットアップ
 
-1. [Google Cloud Console](https://console.cloud.google.com/) でプロジェクトを作成
-2. Speech-to-Text API を有効化
-3. Cloud Storage バケットを作成
-4. 認証の設定（以下のいずれか）:
-   - `gcloud auth application-default login` を実行
-   - サービスアカウントキーを作成し、環境変数を設定:
-     ```bash
-     export GOOGLE_APPLICATION_CREDENTIALS="/path/to/key.json"
-     ```
+初めて使うとき、または以前のプロジェクトやバケットを削除したあとに行います。[gcloud CLI](https://cloud.google.com/sdk/docs/install) が必要です。
+
+`your-project-id` と `your-bucket-name` は、自分で決めた名前に置き換えてください。どちらも、世界中でほかの人と重複しない名前にする必要があります。
+
+1. ログインしてプロジェクトを作成
+
+   ```bash
+   gcloud auth login
+   gcloud projects create your-project-id
+   gcloud config set project your-project-id
+   ```
+
+2. [お支払いの画面](https://console.cloud.google.com/billing/projects) で、作成したプロジェクトに請求先アカウントを設定
+
+3. API を有効化
+
+   ```bash
+   gcloud services enable speech.googleapis.com storage.googleapis.com
+   ```
+
+4. 音声の一時置き場になるバケットを、一般公開できない設定で作成
+
+   ```bash
+   gcloud storage buckets create gs://your-bucket-name \
+     --location=asia-northeast1 \
+     --uniform-bucket-level-access \
+     --public-access-prevention \
+     --soft-delete-duration=0
+   ```
+
+   `--soft-delete-duration=0` を付けないと、削除した音声が復元用に7日間残ります。
+
+5. ツールが使う認証を設定（手順1と同じアカウントでログイン）
+
+   ```bash
+   gcloud auth application-default login
+   ```
+
+   この認証は同じPCのほかのツールと共用です。別のアカウントで使っているツールがある場合は、上書きされるので注意してください。
+
+6. 次の「環境変数の設定」のとおりに `.env` を作り、短い音声で動作を確認
+
+   ```bash
+   python transcribe_test.py short_sample.mp3
+   ```
+
+   「🗑️ GCSの音声を削除しました」と表示されれば準備完了です。
 
 ### 環境変数の設定
 
@@ -60,6 +98,8 @@ export GCS_BUCKET_NAME="your-bucket-name"
 両方ある場合はシェルの設定が優先されます。未設定のまま実行すると、設定方法を表示して終了します。
 
 **値が分からなくなったとき**
+
+アカウントを複数持っている場合は、`gcloud auth list` で今のアカウントを確認してから実行してください。見つからなければ、上のセットアップで新しく作れます。
 
 ```bash
 gcloud projects list                                   # プロジェクトID
